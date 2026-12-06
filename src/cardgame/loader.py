@@ -28,11 +28,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from cardgame.models import Card, Effect, EffectKind, StatusKind, Target
+from cardgame.models import Card, Effect, EffectKind, Keyword, StatusKind, Target
 
 DEFAULT_CARDS_PATH = Path(__file__).parent / "data" / "cards.json"
 
-_CARD_KEYS = {"name", "cost", "effects"}
+_CARD_KEYS = {"name", "cost", "effects", "keywords"}
 _AMOUNT_EFFECT_KEYS = {"type", "amount", "target"}
 _STATUS_EFFECT_KEYS = {"type", "status", "stacks", "duration", "target"}
 
@@ -109,6 +109,22 @@ def parse_effect(raw: Any, where: str) -> Effect:
         raise CardDataError(f"{where}: {exc}") from exc
 
 
+def _parse_keywords(raw: Any, where: str) -> frozenset[Keyword]:
+    """Parse the ``keywords`` list. The caller passes ``[]`` when the key is absent."""
+    if not isinstance(raw, list):
+        raise CardDataError(f"{where}: 'keywords' must be a list")
+    keywords: set[Keyword] = set()
+    for entry in raw:
+        try:
+            keyword = Keyword(entry)
+        except ValueError:
+            raise CardDataError(f"{where}: unknown keyword {entry!r}") from None
+        if keyword in keywords:
+            raise CardDataError(f"{where}: duplicate keyword {entry!r}")
+        keywords.add(keyword)
+    return frozenset(keywords)
+
+
 def _parse_card(raw: Any, index: int) -> Card:
     where = f"cards[{index}]"
     if not isinstance(raw, Mapping):
@@ -126,8 +142,10 @@ def _parse_card(raw: Any, index: int) -> Card:
         parse_effect(effect, f"{where} effects[{i}]")
         for i, effect in enumerate(effects_raw)
     )
+    # An absent key defaults to no keywords; an explicit null is not a list and is rejected.
+    keywords = _parse_keywords(raw.get("keywords", []), where)
     try:
-        return Card(name=name, cost=cost, effects=effects)
+        return Card(name=name, cost=cost, effects=effects, keywords=keywords)
     except (TypeError, ValueError) as exc:
         raise CardDataError(f"{where}: {exc}") from exc
 
