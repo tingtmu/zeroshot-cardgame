@@ -28,7 +28,7 @@ second PR is spec-only. Archiving before delivery is safe: if CI fails, the repa
 whole change, and the PR diff shows the code and the spec merge side by side.
 
 ## Graph `openspec-apply` (profile `cardgame-openspec`)
-Input: `{"change": "<name>", "task": "<generated from the change folder>"}`
+Input: `{"task": "<generated from the change folder>"}`. The graph's `initialInput` declares only `task` (required) and `issueNumber` (optional). `change` is not a field; the change name is inside `task`. `openspec-run.sh` sends exactly this shape.
 ```
 seq
 ├─ loop apply_loop (max 5)
