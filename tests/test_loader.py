@@ -124,3 +124,17 @@ class TestLoadCards:
     def test_missing_file_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             load_cards(tmp_path / "missing.json")
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/cards/spec.md)
+class TestBaselineCardScenarios:
+    def test_unknown_card_key_is_named_in_the_error(self):
+        # Scenario: Unknown card key is rejected (the error names the key).
+        with pytest.raises(CardDataError, match="'color'"):
+            parse_cards({"cards": [_card(color="red")]})
+
+    def test_boolean_damage_amount_is_rejected_with_integer_message(self):
+        # Scenario: Booleans are not integers (loader level, not just model level).
+        data = {"cards": [_card(effects=[{"type": "damage", "amount": True}])]}
+        with pytest.raises(CardDataError, match="'amount' must be an integer"):
+            parse_cards(data)

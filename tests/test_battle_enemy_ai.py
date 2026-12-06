@@ -223,3 +223,79 @@ class TestEnemyBehaviourFromData:
         second = Battle(_hero([_strike()]), definition.create_unit(), seed=1,
                         enemy_ai=definition.create_ai())
         assert second.enemy_intent.name == "Tackle"
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/enemy-ai/spec.md)
+class TestBaselineEnemyAIScenarios:
+    def test_slime_intent_is_tackle_at_turn_start_before_player_acts(self):
+        battle = _battle([_strike()], "Slime")
+        battle.start_turn()
+        assert battle.enemy_intent.name == "Tackle"
+        assert battle.in_player_phase
+        assert battle.player.energy == battle.player.max_energy
+        assert battle.enemy.hp == 30
+
+    def test_harden_gives_enemy_five_shield_with_duration_two_before_resolution(self):
+        seen: list[tuple[int, int] | None] = []
+
+        class Recording(Battle):
+            def _resolve_end_of_turn_statuses(self):
+                shield = self.enemy.get_status(StatusKind.SHIELD)
+                seen.append(None if shield is None else (shield.stacks, shield.duration))
+                super()._resolve_end_of_turn_statuses()
+
+        definition = load_default_enemies()["Slime"]
+        battle = Recording(
+            _hero([_strike()]), definition.create_unit(), seed=1, enemy_ai=definition.create_ai()
+        )
+        battle.start_turn()
+        battle.end_turn()  # Tackle
+        battle.start_turn()
+        battle.end_turn()  # Harden
+        assert seen[-1] == (5, 2)
+        shield = battle.enemy.get_status(StatusKind.SHIELD)
+        assert (shield.stacks, shield.duration) == (5, 1)
+
+    def test_enemy_with_two_weak_stacks_deals_tackle_of_four_as_two(self):
+        battle = _battle([_strike()], "Slime")
+        battle.enemy.apply_status(StatusKind.WEAK, stacks=2, duration=2)
+        battle.start_turn()
+        battle.end_turn()  # Tackle, damage 4 halved
+        assert battle.player.hp == 38
+
+    def test_rat_defined_only_in_data_bites_for_three(self):
+        data = {
+            "enemies": [
+                {
+                    "name": "Rat",
+                    "max_hp": 12,
+                    "pattern": {
+                        "mode": "cycle",
+                        "intents": [{"name": "Bite", "effects": [{"type": "damage", "amount": 3}]}],
+                    },
+                }
+            ]
+        }
+        battle = _battle([_strike()], "Rat", data=data)
+        assert battle.enemy.name == "Rat"
+        assert battle.enemy.max_hp == 12
+        battle.start_turn()
+        battle.end_turn()
+        assert battle.player.hp == 37
+
+    def test_cultist_seed_seven_gives_same_ten_intents_twice(self):
+        definition = load_default_enemies()["Cultist"]
+
+        def run() -> list[str]:
+            hero = Unit(name="Hero", max_hp=10_000, max_energy=3, deck=[_strike()])
+            battle = Battle(hero, definition.create_unit(), seed=7, enemy_ai=definition.create_ai())
+            names = []
+            for _ in range(10):
+                names.append(battle.enemy_intent.name)  # intent performed this enemy action
+                battle.start_turn()
+                battle.end_turn()
+            return names
+
+        first = run()
+        assert len(first) == 10
+        assert first == run()

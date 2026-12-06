@@ -89,3 +89,34 @@ def test_battle_exercises_enemy_intents_and_statuses():
 def test_different_seeds_can_produce_different_battles():
     outcomes = {repr(_run_battle("Cultist", seed)["log"]) for seed in range(8)}
     assert len(outcomes) > 1
+
+
+def test_same_seed_and_actions_give_identical_hands_and_hp_each_turn():
+    """Baseline-specs turn-flow scenario: same seed and actions, 3 turns.
+
+    Records the hand contents (before ending the turn) and both HP totals at
+    the end of each turn, then checks two runs match turn by turn.
+    """
+    cards = load_default_cards()
+    actions = [[0, 0], [0], [0, 0]]  # hand indices played each turn
+
+    def run() -> list[tuple]:
+        deck = [cards["Strike"]] * 3 + [cards["Guard"]] * 3 + [cards["Venom Dart"]] * 2
+        battle = Battle(
+            Unit(name="Hero", max_hp=40, max_energy=3, deck=list(deck)),
+            Unit(name="Dummy", max_hp=100, max_energy=0),
+            seed=42,
+        )
+        outcomes = []
+        for turn_actions in actions:
+            battle.start_turn()
+            for index in turn_actions:
+                battle.play_card(index)
+            hand = tuple(card.name for card in battle.hand)
+            battle.end_turn()
+            outcomes.append((hand, battle.player.hp, battle.enemy.hp))
+        return outcomes
+
+    first, second = run(), run()
+    assert len(first) == 3
+    assert first == second

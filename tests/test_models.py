@@ -157,3 +157,20 @@ class TestUnit:
     def test_get_status_returns_none_when_absent(self):
         unit = Unit(name="Hero", max_hp=10, max_energy=3)
         assert unit.get_status(StatusKind.WEAK) is None
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/statuses/spec.md)
+def test_unit_poison_merge_adds_stacks_and_takes_longer_duration():
+    # Scenario: Poison stacks merge (2 stacks / 3 turns + 1 stack / 2 turns).
+    unit = Unit(name="Hero", max_hp=10, max_energy=3)
+    unit.apply_status(StatusKind.POISON, stacks=2, duration=3)
+    status = unit.apply_status(StatusKind.POISON, stacks=1, duration=2)
+    assert (status.stacks, status.duration) == (3, 3)
+
+
+def test_unit_shorter_reapplication_keeps_longer_duration():
+    # Scenario: Shorter reapplication keeps the longer duration (1/4 + 1/1 -> 2/4).
+    unit = Unit(name="Dummy", max_hp=10, max_energy=0)
+    unit.apply_status(StatusKind.POISON, stacks=1, duration=4)
+    status = unit.apply_status(StatusKind.POISON, stacks=1, duration=1)
+    assert (status.stacks, status.duration) == (2, 4)
