@@ -47,6 +47,17 @@ class Target(str, Enum):
     OPPONENT = "opponent"
 
 
+class Keyword(str, Enum):
+    """Card keywords the engine understands. Values match the JSON ``keywords`` entries.
+
+    ``EXHAUST``: a played card leaves the battle for good (exhaust pile).
+    ``RETAIN``: a card still in hand at end of turn stays in hand.
+    """
+
+    EXHAUST = "exhaust"
+    RETAIN = "retain"
+
+
 @dataclass(frozen=True)
 class Effect:
     """A single effect of a card or an enemy intent.
@@ -98,11 +109,12 @@ class Effect:
 
 @dataclass(frozen=True)
 class Card:
-    """A card with a name, an energy cost and an ordered list of effects."""
+    """A card with a name, an energy cost, an ordered list of effects and keywords."""
 
     name: str
     cost: int
     effects: tuple[Effect, ...] = ()
+    keywords: frozenset[Keyword] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -113,6 +125,10 @@ class Card:
         for effect in self.effects:
             if not isinstance(effect, Effect):
                 raise TypeError(f"card effects must be Effect, got {effect!r}")
+        object.__setattr__(self, "keywords", frozenset(self.keywords))
+        for keyword in self.keywords:
+            if not isinstance(keyword, Keyword):
+                raise TypeError(f"card keywords must be Keyword, got {keyword!r}")
 
 
 @dataclass

@@ -3,8 +3,11 @@
 Turn order::
 
     draw -> player plays cards (effects resolve as each card is played)
-         -> player's hand is discarded -> enemy acts
+         -> player's hand is discarded (except ``retain`` cards) -> enemy acts
          -> end-of-turn status hook -> next turn
+
+Played ``exhaust`` cards go to ``exhaust_pile`` instead of the discard pile and
+are never drawn again for the rest of the battle.
 
 Card effects are dispatched generically from ``EffectKind``; nothing here is
 specific to a particular card. Status behaviour is likewise generic: each
@@ -42,6 +45,7 @@ from cardgame.models import (
     Card,
     Effect,
     EffectKind,
+    Keyword,
     Status,
     StatusKind,
     Target,
@@ -106,6 +110,9 @@ class Battle:
         self.rng.shuffle(self.draw_pile)
         self.hand: list[Card] = []
         self.discard_pile: list[Card] = []
+        # Cards played with the ``exhaust`` keyword. Never drawn or reshuffled
+        # for the rest of the battle (only ``discard_pile`` feeds the reshuffle).
+        self.exhaust_pile: list[Card] = []
 
         self._enemy_ai = enemy_ai
         # The enemy's next intent, chosen up front so it can be shown during
@@ -170,16 +177,25 @@ class Battle:
 
         self.player.energy -= card.cost
         del self.hand[hand_index]
-        self.discard_pile.append(card)
+        if Keyword.EXHAUST in card.keywords:
+            self.exhaust_pile.append(card)
+        else:
+            self.discard_pile.append(card)
         for effect in card.effects:
             self._resolve_effect(effect, self.player, self.enemy)
         return card
 
     def end_turn(self) -> None:
-        """Finish the player's turn: discard the hand, enemy acts, statuses resolve."""
+        """Finish the player's turn: discard the hand, enemy acts, statuses resolve.
+
+        Cards with the ``retain`` keyword stay in hand; all others are discarded.
+        """
         self._ensure_player_phase()
-        self.discard_pile.extend(self.hand)
-        self.hand.clear()
+        retained = [card for card in self.hand if Keyword.RETAIN in card.keywords]
+        self.discard_pile.extend(
+            card for card in self.hand if Keyword.RETAIN not in card.keywords
+        )
+        self.hand[:] = retained
         self._player_phase = False
 
         if self.is_over:

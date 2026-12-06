@@ -3,7 +3,7 @@ import json
 import pytest
 
 from cardgame.loader import CardDataError, load_cards, parse_cards
-from cardgame.models import Card, Effect, EffectKind, StatusKind
+from cardgame.models import Card, Effect, EffectKind, Keyword, StatusKind
 
 
 def _write(tmp_path, data):
@@ -138,3 +138,58 @@ class TestBaselineCardScenarios:
         data = {"cards": [_card(effects=[{"type": "damage", "amount": True}])]}
         with pytest.raises(CardDataError, match="'amount' must be an integer"):
             parse_cards(data)
+
+
+# Card keywords (openspec/changes/card-keywords/specs/cards/spec.md)
+class TestCardKeywordsLoading:
+    def test_card_with_exhaust_keyword_loads(self):
+        # Scenario: Card with exhaust keyword loads.
+        cards = parse_cards({"cards": [_card(name="Burn Out", keywords=["exhaust"])]})
+        assert cards["Burn Out"].keywords == frozenset({Keyword.EXHAUST})
+
+    def test_card_without_keywords_has_none(self):
+        # Scenario: Card without keywords has none.
+        cards = parse_cards({"cards": [_card()]})
+        assert cards["Test"].keywords == frozenset()
+
+    def test_card_with_empty_keyword_list_has_none(self):
+        cards = parse_cards({"cards": [_card(keywords=[])]})
+        assert cards["Test"].keywords == frozenset()
+
+    def test_card_with_both_keywords_loads(self):
+        cards = parse_cards({"cards": [_card(keywords=["exhaust", "retain"])]})
+        assert cards["Test"].keywords == frozenset({Keyword.EXHAUST, Keyword.RETAIN})
+
+    def test_unknown_keyword_is_rejected(self):
+        # Scenario: Unknown keyword is rejected.
+        with pytest.raises(CardDataError, match=r"unknown keyword 'ethereal'"):
+            parse_cards({"cards": [_card(keywords=["ethereal"])]})
+
+    def test_repeated_keyword_is_rejected(self):
+        # Scenario: Repeated keyword is rejected.
+        with pytest.raises(CardDataError, match=r"duplicate keyword 'retain'"):
+            parse_cards({"cards": [_card(keywords=["retain", "retain"])]})
+
+    # Note: the spec says "an optional keywords list". A missing key means empty; an
+    # explicit null is not a list, so it is rejected rather than silently treated as absent.
+    @pytest.mark.parametrize("value", ["exhaust", {"exhaust": True}, None, 1])
+    def test_keywords_must_be_a_list(self, value):
+        with pytest.raises(CardDataError, match="'keywords' must be a list"):
+            parse_cards({"cards": [_card(keywords=value)]})
+
+    def test_non_string_keyword_is_rejected_as_unknown(self):
+        with pytest.raises(CardDataError, match="unknown keyword 1"):
+            parse_cards({"cards": [_card(keywords=[1])]})
+
+
+# Task 1.3: keywords is an accepted key; unknown keys are still rejected.
+class TestCardKeysWithKeywords:
+    def test_keywords_is_accepted_as_a_card_key(self):
+        cards = parse_cards({"cards": [_card(keywords=["retain"])]})
+        assert cards["Test"].keywords == frozenset({Keyword.RETAIN})
+
+    def test_unknown_card_key_is_still_rejected_alongside_keywords(self):
+        with pytest.raises(CardDataError, match="unknown keys"):
+            parse_cards({"cards": [_card(keywords=["retain"], colour="red")]})
+        with pytest.raises(CardDataError, match="'colour'"):
+            parse_cards({"cards": [_card(colour="red")]})

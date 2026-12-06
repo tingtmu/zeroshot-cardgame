@@ -1,6 +1,6 @@
 import pytest
 
-from cardgame.models import Card, Effect, EffectKind, Status, StatusKind, Unit
+from cardgame.models import Card, Effect, EffectKind, Keyword, Status, StatusKind, Unit
 
 
 class TestEffect:
@@ -174,3 +174,19 @@ def test_unit_shorter_reapplication_keeps_longer_duration():
     unit.apply_status(StatusKind.POISON, stacks=1, duration=4)
     status = unit.apply_status(StatusKind.POISON, stacks=1, duration=1)
     assert (status.stacks, status.duration) == (2, 4)
+
+
+# Card keywords (openspec/changes/card-keywords/specs/cards/spec.md)
+class TestCardKeywords:
+    def test_card_with_no_keywords_has_empty_set(self):
+        # Task 1.1 / Scenario: Card without keywords has none.
+        assert Card(name="Plain", cost=0).keywords == frozenset()
+
+    def test_keywords_are_stored_as_frozenset(self):
+        card = Card(name="X", cost=0, keywords=[Keyword.EXHAUST, Keyword.EXHAUST])
+        assert isinstance(card.keywords, frozenset)
+        assert card.keywords == frozenset({Keyword.EXHAUST})
+
+    def test_rejects_non_keyword_entries(self):
+        with pytest.raises(TypeError):
+            Card(name="X", cost=0, keywords=["exhaust"])  # type: ignore[list-item]

@@ -2,7 +2,7 @@ import pytest
 
 from cardgame.battle import Battle, BattleError
 from cardgame.loader import load_default_cards, parse_cards
-from cardgame.models import Card, Effect, EffectKind, StatusKind, Unit
+from cardgame.models import Card, Effect, EffectKind, Keyword, StatusKind, Unit
 
 
 def _strike() -> Card:
@@ -470,3 +470,100 @@ class TestBaselineDataOnlyCard:
         battle.start_turn()
         battle.play_card(0)
         assert battle.enemy.hp == 21
+
+
+# Card keywords (openspec/changes/card-keywords/specs/turn-flow/spec.md)
+def _burn_out() -> Card:
+    # Fixture: exhaust keyword, damage 3 (the scenario's "Burn Out").
+    return Card(
+        name="Burn Out",
+        cost=1,
+        effects=[Effect(kind=EffectKind.DAMAGE, amount=3)],
+        keywords=frozenset({Keyword.EXHAUST}),
+    )
+
+
+def _retained(name: str = "Retained X") -> Card:
+    # Fixture: retain keyword, no effects so it can sit in hand unplayed.
+    return Card(name=name, cost=1, keywords=frozenset({Keyword.RETAIN}))
+
+
+class TestExhaust:
+    def test_exhausted_card_goes_to_the_exhaust_pile(self):
+        # Scenario: Exhausted card goes to the exhaust pile.
+        battle = Battle(_hero([_burn_out()]), _enemy(), seed=1, enemy_attack=0)
+        battle.start_turn()
+        battle.play_card(0)
+        assert [c.name for c in battle.exhaust_pile] == ["Burn Out"]
+        assert battle.discard_pile == []
+        assert battle.enemy.hp == 27  # the card's damage still resolves
+
+    def test_non_exhaust_card_still_goes_to_discard(self):
+        battle = Battle(_hero([_strike()]), _enemy(), seed=1)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.exhaust_pile == []
+        assert [c.name for c in battle.discard_pile] == ["Strike"]
+
+    def test_exhausted_card_never_returns(self):
+        # Scenario: Exhausted card never returns. Deck A (exhaust), B, C; 3 per turn.
+        a, b, c = _burn_out(), _strike(), _guard()
+        battle = Battle(_hero([a, b, c]), _enemy(), seed=1, cards_per_turn=3, enemy_attack=0)
+        battle.start_turn()
+        battle.play_card(_card_index(battle, "Burn Out"))
+        battle.end_turn()  # B and C go to discard; A is in exhaust pile
+        battle.start_turn()
+        assert sorted(card.name for card in battle.hand) == ["Guard", "Strike"]
+        assert battle.draw_pile == []
+        assert battle.discard_pile == []
+        assert [card.name for card in battle.exhaust_pile] == ["Burn Out"]
+
+
+class TestRetain:
+    def test_retained_card_stays_in_hand_at_end_of_turn(self):
+        # Scenario: Retained card stays in hand at end of turn.
+        # Deck: X (retain), S, S. Hand of 3 with nothing played.
+        deck = [_retained(), _strike(), _strike()]
+        battle = Battle(_hero(deck), _enemy(), seed=1, cards_per_turn=3, enemy_attack=0)
+        battle.start_turn()
+        assert len(battle.hand) == 3
+        battle.end_turn()
+        assert [card.name for card in battle.hand] == ["Retained X"]
+        assert [card.name for card in battle.discard_pile] == ["Strike", "Strike"]
+
+    def test_next_turn_draws_on_top_of_retained_card(self):
+        # Scenario: Next turn draws on top of the retained card.
+        # Pin the draw order so X is drawn on turn 1 and S, S remain in the draw pile.
+        x = _retained()
+        battle = Battle(_hero([x, _strike(), _strike(), _strike()]), _enemy(), seed=1,
+                        cards_per_turn=3, enemy_attack=0)
+        battle.draw_pile = [_strike(), _strike(), _strike(), x]  # pop() draws X first
+        battle.start_turn()
+        assert battle.hand[0] is x
+        battle.end_turn()
+        battle.start_turn()
+        assert len(battle.hand) == 4
+        assert battle.hand[0] is x
+        assert sorted(card.name for card in battle.hand) == [
+            "Retained X", "Strike", "Strike", "Strike",
+        ]
+
+    def test_hand_is_discarded_at_end_of_turn_when_no_card_is_retained(self):
+        # Scenario: Hand is discarded at end of turn (no retain card).
+        battle = Battle(_hero([_strike()] * 3), _enemy(), seed=1, enemy_attack=0)
+        battle.start_turn()
+        battle.end_turn()
+        assert battle.hand == []
+        assert len(battle.discard_pile) == 3
+
+    def test_retained_card_can_be_played_on_the_next_turn(self):
+        x = _retained()
+        battle = Battle(_hero([x, _strike(), _strike()]), _enemy(), seed=1,
+                        cards_per_turn=3, enemy_attack=0)
+        battle.draw_pile = [_strike(), _strike(), x]
+        battle.start_turn()
+        battle.end_turn()
+        battle.start_turn()
+        played = battle.play_card(_card_index(battle, "Retained X"))
+        assert played is x
+        assert [card.name for card in battle.discard_pile] == ["Retained X"]
