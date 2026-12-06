@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from cardgame.models import Card, Effect, EffectKind, Keyword, StatusKind, Target
+from cardgame.relics import Relic, Trigger, TriggerPoint
 
 DEFAULT_CARDS_PATH = Path(__file__).parent / "data" / "cards.json"
 
@@ -39,6 +40,10 @@ _STATUS_EFFECT_KEYS = {"type", "status", "stacks", "duration", "target"}
 
 class CardDataError(ValueError):
     """Raised when card data is malformed."""
+
+
+class RelicDataError(ValueError):
+    """Raised when relic data is malformed."""
 
 
 def _check_keys(obj: Mapping[str, Any], allowed: set[str], where: str) -> None:
@@ -180,3 +185,90 @@ def load_cards(path: str | Path) -> dict[str, Card]:
 def load_default_cards() -> dict[str, Card]:
     """Load the example cards bundled with the package."""
     return load_cards(DEFAULT_CARDS_PATH)
+
+
+_RELIC_FILE_KEYS = {"relics"}
+_RELIC_KEYS = {"name", "triggers"}
+_TRIGGER_KEYS = {"when", "effects"}
+
+
+def _parse_trigger(raw: Any, where: str) -> Trigger:
+    if not isinstance(raw, Mapping):
+        raise RelicDataError(f"{where}: trigger must be an object")
+    unknown = set(raw) - _TRIGGER_KEYS
+    if unknown:
+        raise RelicDataError(f"{where}: unknown keys {sorted(unknown)}")
+    if "when" not in raw:
+        raise RelicDataError(f"{where}: missing 'when'")
+    try:
+        when = TriggerPoint(raw["when"])
+    except ValueError:
+        raise RelicDataError(f"{where}: unknown trigger {raw['when']!r}") from None
+    effects_raw = raw.get("effects")
+    if not isinstance(effects_raw, list):
+        raise RelicDataError(f"{where}: 'effects' must be a list")
+    try:
+        effects = tuple(
+            parse_effect(effect, f"{where} effects[{i}]")
+            for i, effect in enumerate(effects_raw)
+        )
+    except CardDataError as exc:
+        raise RelicDataError(str(exc)) from exc
+    return Trigger(when=when, effects=effects)
+
+
+def _parse_relic(raw: Any, index: int) -> Relic:
+    where = f"relics[{index}]"
+    if not isinstance(raw, Mapping):
+        raise RelicDataError(f"{where}: relic must be an object")
+    unknown = set(raw) - _RELIC_KEYS
+    if unknown:
+        raise RelicDataError(f"{where}: unknown keys {sorted(unknown)}")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name:
+        raise RelicDataError(f"{where}: 'name' must be a non-empty string")
+    where = f"relic {name!r}"
+    triggers_raw = raw.get("triggers")
+    if not isinstance(triggers_raw, list):
+        raise RelicDataError(f"{where}: 'triggers' must be a list")
+    triggers = tuple(
+        _parse_trigger(trigger, f"{where} triggers[{i}]")
+        for i, trigger in enumerate(triggers_raw)
+    )
+    try:
+        return Relic(name=name, triggers=triggers)
+    except (TypeError, ValueError) as exc:
+        raise RelicDataError(f"{where}: {exc}") from exc
+
+
+def parse_relics(data: Any) -> dict[str, Relic]:
+    """Build relics from already-decoded JSON data, keyed by relic name.
+
+    Expected top level: an object with a ``relics`` list. Unknown keys, unknown
+    trigger points and duplicate relic names are rejected.
+    """
+    if not isinstance(data, Mapping) or "relics" not in data:
+        raise RelicDataError("top level must be an object with a 'relics' list")
+    unknown = set(data) - _RELIC_FILE_KEYS
+    if unknown:
+        raise RelicDataError(f"top level: unknown keys {sorted(unknown)}")
+    raw_relics = data["relics"]
+    if not isinstance(raw_relics, list):
+        raise RelicDataError("'relics' must be a list")
+    relics: dict[str, Relic] = {}
+    for index, raw in enumerate(raw_relics):
+        relic = _parse_relic(raw, index)
+        if relic.name in relics:
+            raise RelicDataError(f"duplicate relic name {relic.name!r}")
+        relics[relic.name] = relic
+    return relics
+
+
+def load_relics(path: str | Path) -> dict[str, Relic]:
+    """Load relics from a JSON file, keyed by relic name."""
+    text = Path(path).read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise RelicDataError(f"{path}: invalid JSON: {exc}") from exc
+    return parse_relics(data)
