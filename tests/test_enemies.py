@@ -258,3 +258,42 @@ class TestEnemyAI:
     def test_rejects_non_pattern(self):
         with pytest.raises(TypeError):
             EnemyAI("cycle")  # type: ignore[arg-type]
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/enemy-ai/spec.md)
+class TestBaselineEnemyScenarios:
+    def test_bundled_slime_has_max_hp_30_and_cultist_has_40(self):
+        enemies = load_default_enemies()
+        assert enemies["Slime"].max_hp == 30
+        assert enemies["Cultist"].max_hp == 40
+
+    def test_duplicate_enemy_name_message_is_exact(self):
+        data = {"enemies": [_enemy_json()["enemies"][0], _enemy_json()["enemies"][0]]}
+        with pytest.raises(EnemyDataError, match="duplicate enemy name"):
+            parse_enemies(data)
+
+    def test_weight_in_cycle_mode_message_is_exact(self):
+        intents = [{"name": "Hit", "weight": 2, "effects": []}]
+        with pytest.raises(EnemyDataError, match="'weight' is only allowed in weighted mode"):
+            parse_enemies(_enemy_json(mode="cycle", intents=intents))
+
+    def test_draw_effect_in_intent_message_is_exact(self):
+        intents = [{"name": "Think", "effects": [{"type": "draw", "amount": 1}]}]
+        with pytest.raises(EnemyDataError, match="must not use a draw effect"):
+            parse_enemies(_enemy_json(intents=intents))
+
+    def test_empty_intent_list_message_is_exact(self):
+        with pytest.raises(EnemyDataError, match="'intents' must be a non-empty list"):
+            parse_enemies(_enemy_json(intents=[]))
+
+    def test_unknown_pattern_mode_message_is_exact(self):
+        with pytest.raises(EnemyDataError, match="unknown pattern mode 'random'"):
+            parse_enemies(_enemy_json(mode="random"))
+
+    def test_cultist_dark_strike_share_is_between_45_and_55_percent(self):
+        pattern = load_default_enemies()["Cultist"].pattern
+        ai = EnemyAI(pattern)
+        rng = random.Random(1)
+        names = [ai.choose(rng).name for _ in range(3000)]
+        share = names.count("Dark Strike") / len(names)
+        assert 0.45 <= share <= 0.55

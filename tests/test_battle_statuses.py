@@ -374,3 +374,76 @@ def _status_summary(unit: Unit) -> tuple:
         (kind.value, status.stacks, status.duration)
         for kind, status in sorted(unit.statuses.items(), key=lambda kv: kv[0].value)
     )
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/statuses/spec.md)
+class TestBaselineStatusScenarios:
+    def test_poison_with_one_stack_and_two_duration_is_removed_after_one_tick(self):
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.POISON, stacks=1, duration=2)
+        _end_turns(battle, 1)
+        assert battle.enemy.hp == 99
+        assert battle.enemy.get_status(StatusKind.POISON) is None
+
+    def test_two_weak_stacks_halve_an_attack_of_six(self):
+        battle = _battle([_strike()], enemy_attack=6)
+        battle.enemy.apply_status(StatusKind.WEAK, stacks=2, duration=2)
+        _end_turns(battle, 1)
+        assert battle.player.hp == 40 - 3
+
+    def test_five_weak_stacks_cap_reduction_at_full_so_six_deals_nothing(self):
+        battle = _battle([_strike()], enemy_attack=6)
+        battle.enemy.apply_status(StatusKind.WEAK, stacks=5, duration=2)
+        _end_turns(battle, 1)
+        assert battle.player.hp == 40
+
+    def test_one_weak_stack_rounds_reduced_six_down_to_four(self):
+        battle = _battle([_strike()], enemy_attack=6)
+        battle.enemy.apply_status(StatusKind.WEAK, stacks=1, duration=2)
+        _end_turns(battle, 1)
+        assert battle.player.hp == 40 - 4
+
+    def test_five_shield_absorbs_five_of_six_damage_and_is_removed(self):
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.SHIELD, stacks=5, duration=1)
+        battle.start_turn()
+        battle.play_card(0)  # Strike deals 6
+        assert battle.enemy.hp == 99
+        assert battle.enemy.get_status(StatusKind.SHIELD) is None
+
+    def test_five_shield_absorbs_two_poison_and_keeps_hp(self):
+        battle = _battle([_strike()])
+        battle.player.apply_status(StatusKind.SHIELD, stacks=5, duration=2)
+        battle.player.apply_status(StatusKind.POISON, stacks=2, duration=2)
+        _end_turns(battle, 1)
+        assert battle.player.hp == 40
+        assert battle.player.get_status(StatusKind.SHIELD).stacks == 3
+
+    def test_guard_absorbs_enemy_attack_leaving_one_stack_then_expires(self):
+        seen_at_resolution: list[int] = []
+
+        class Recording(Battle):
+            def _resolve_end_of_turn_statuses(self):
+                seen_at_resolution.append(self.player.get_status(StatusKind.SHIELD).stacks)
+                super()._resolve_end_of_turn_statuses()
+
+        battle = Recording(_hero([_guard()]), _enemy(), seed=1, enemy_attack=4)
+        battle.start_turn()
+        battle.play_card(0)  # Guard: shield 5
+        battle.end_turn()
+        assert seen_at_resolution == [1]  # enemy's 4 damage already absorbed
+        assert battle.player.hp == 40
+        assert battle.player.get_status(StatusKind.SHIELD) is None
+
+    def test_player_at_one_hp_dies_to_poison_before_enemy_poison_ticks(self):
+        battle = _battle([_strike()])
+        battle.player.hp = 1
+        battle.player.apply_status(StatusKind.POISON, stacks=1, duration=2)
+        battle.enemy.apply_status(StatusKind.POISON, stacks=1, duration=2)
+        _end_turns(battle, 1)
+        assert battle.is_over
+        assert battle.player.hp == 0
+        assert battle.winner is battle.enemy
+        assert battle.enemy.hp == 100
+        poison = battle.enemy.get_status(StatusKind.POISON)
+        assert (poison.stacks, poison.duration) == (1, 2)

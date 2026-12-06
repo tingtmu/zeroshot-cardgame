@@ -372,3 +372,101 @@ class TestDataOnlyCards:
         assert battle.enemy.hp == 20
         assert battle.enemy.get_status(StatusKind.WEAK) is not None
         assert battle.player.energy == 1
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/turn-flow/spec.md)
+class TestBaselineTurnFlowScenarios:
+    def test_three_card_hand_is_discarded_at_end_of_turn(self):
+        battle = Battle(_hero([_strike()] * 3), _enemy(), seed=1, enemy_attack=0)
+        battle.start_turn()
+        assert len(battle.hand) == 3
+        battle.end_turn()
+        assert battle.hand == []
+        assert len(battle.discard_pile) == 3
+
+    def test_card_too_expensive_message_is_exact(self):
+        big = Card(name="Big", cost=2, effects=[Effect(kind=EffectKind.DAMAGE, amount=9)])
+        battle = Battle(_hero([big]), _enemy(), seed=1)
+        battle.start_turn()
+        battle.player.energy = 1
+        with pytest.raises(BattleError, match="costs 2 energy, only 1 left"):
+            battle.play_card(0)
+
+    def test_seven_card_deck_reshuffles_discard_on_second_turn(self):
+        deck = [_strike()] * 3 + [_guard()] * 3 + [_venom()]
+        battle = Battle(_hero(deck), _enemy(), seed=1, cards_per_turn=5, enemy_attack=0)
+        battle.start_turn()
+        assert len(battle.hand) == 5
+        assert len(battle.draw_pile) == 2
+        battle.play_card(0)
+        battle.play_card(0)
+        battle.end_turn()  # 2 played + 3 unplayed go to discard
+        assert len(battle.discard_pile) == 5
+
+        battle.start_turn()
+        assert len(battle.hand) == 5
+        assert len(battle.draw_pile) == 2
+        assert battle.discard_pile == []
+
+    def test_three_card_deck_with_five_per_turn_draws_all_three(self):
+        battle = Battle(
+            _hero([_strike(), _guard(), _venom()]), _enemy(), seed=1, cards_per_turn=5
+        )
+        battle.start_turn()
+        assert len(battle.hand) == 3
+        assert battle.draw_pile == []
+
+    def test_starting_a_turn_after_enemy_defeat_says_the_battle_is_over(self):
+        battle = Battle(_hero([_strike()] * 2), Unit("Slime", 6, 0), seed=1)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.is_over
+        with pytest.raises(BattleError, match="the battle is over"):
+            battle.start_turn()
+
+    def test_player_defeated_during_enemy_action_at_four_hp(self):
+        hero = _hero([_strike()])
+        hero.hp = 4
+        battle = Battle(hero, _enemy(), seed=1)  # default placeholder attack: 4
+        battle.start_turn()
+        battle.end_turn()
+        assert battle.is_over
+        assert battle.winner is battle.enemy
+        assert hero.hp == 0
+
+    def test_starting_a_turn_twice_message_is_exact(self):
+        battle = _battle()
+        battle.start_turn()
+        with pytest.raises(BattleError, match="a turn is already in progress"):
+            battle.start_turn()
+
+    def test_playing_before_any_turn_message_is_exact(self):
+        battle = _battle()
+        with pytest.raises(BattleError, match="no player turn is in progress"):
+            battle.play_card(0)
+
+    def test_hand_index_out_of_range_message_is_exact(self):
+        battle = Battle(_hero([_strike(), _guard()]), _enemy(), seed=1)
+        battle.start_turn()
+        assert len(battle.hand) == 2
+        with pytest.raises(BattleError, match="no card at hand index 2"):
+            battle.play_card(2)
+
+    def test_placeholder_attack_without_ai_is_four_damage(self):
+        battle = _battle()  # default enemy_attack
+        battle.start_turn()
+        battle.end_turn()
+        assert battle.player.hp == 36
+
+
+class TestBaselineDataOnlyCard:
+    def test_new_damage_card_of_amount_nine_deals_nine(self):
+        # Scenario: New card is usable from data alone.
+        data = {
+            "cards": [{"name": "Nine", "cost": 1, "effects": [{"type": "damage", "amount": 9}]}]
+        }
+        card = parse_cards(data)["Nine"]
+        battle = Battle(_hero([card]), _enemy(), seed=1)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.enemy.hp == 21

@@ -84,3 +84,24 @@ class TestCardSelfTargetInBattle:
         battle.play_card(0)
         assert hero.hp == 36
         assert enemy.hp == 10
+
+
+# Baseline-specs scenarios (openspec/changes/baseline-specs/specs/cards/spec.md)
+class TestBaselineTargetScenarios:
+    def test_draw_with_target_error_says_draw_must_not_set_target(self):
+        # Scenario: Draw with a target is rejected (construction-level ValueError).
+        with pytest.raises(ValueError, match="draw effect must not set 'target'"):
+            Effect(kind=EffectKind.DRAW, amount=1, target=Target.OPPONENT)
+
+    def test_damage_without_target_costs_the_enemy_its_amount(self):
+        # Scenario: Damage defaults to the opponent. Strike is damage 6.
+        from cardgame.loader import load_default_cards
+
+        strike = load_default_cards()["Strike"]
+        hero = Unit("Hero", 40, 3, deck=[strike])
+        enemy = Unit("Dummy", 30, 0)
+        battle = Battle(hero, enemy, seed=1, enemy_attack=0)
+        battle.start_turn()
+        battle.play_card(0)
+        assert enemy.hp == 24
+        assert hero.hp == 40
