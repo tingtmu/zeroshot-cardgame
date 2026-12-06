@@ -28,6 +28,13 @@ A status applied during a turn therefore first resolves at the end of that same
 turn. A shield granted with duration 1 absorbs the enemy's attack in the same
 turn and then expires.
 
+Relics: a battle may be given relics (``Battle(relics=...)``). Each relic
+applies at most once per battle, keeping the first when a name repeats. Their
+triggers fire at ``battle_start`` (end of ``__init__``), ``turn_start`` (end of
+``start_turn``, after the draw) and ``turn_end`` (in ``end_turn`` after the
+discard, before the enemy acts). Relic effects resolve through the same code
+as card effects, with the player as the acting unit.
+
 Enemy action: when an ``EnemyAI`` is supplied, the enemy performs its current
 intent (the same effect resolution cards use, with the enemy as the acting
 unit) and then chooses its next intent, which is exposed as ``enemy_intent``
@@ -38,7 +45,7 @@ placeholder attack of ``enemy_attack`` damage.
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from cardgame.enemies import EnemyAI, Intent
 from cardgame.models import (
@@ -52,6 +59,7 @@ from cardgame.models import (
     Unit,
     _require_int,
 )
+from cardgame.relics import Relic, TriggerPoint
 from cardgame.statuses import StatusRules, load_default_status_rules
 
 DEFAULT_CARDS_PER_TURN = 5
@@ -85,6 +93,7 @@ class Battle:
         enemy_attack: int = DEFAULT_ENEMY_ATTACK,
         status_rules: Mapping[StatusKind, StatusRules] | None = None,
         enemy_ai: EnemyAI | None = None,
+        relics: Iterable[Relic] = (),
     ) -> None:
         if isinstance(seed, bool) or not isinstance(seed, int):
             raise TypeError(f"seed must be an int, got {type(seed).__name__}")
@@ -125,6 +134,17 @@ class Battle:
         self.turn = 0
         self._player_phase = False
 
+        self.relics: list[Relic] = []
+        seen_relics: set[str] = set()
+        for relic in relics:
+            if not isinstance(relic, Relic):
+                raise TypeError(f"relics must be Relic, got {type(relic).__name__}")
+            if relic.name in seen_relics:
+                continue
+            seen_relics.add(relic.name)
+            self.relics.append(relic)
+        self._fire_triggers(TriggerPoint.BATTLE_START)
+
     # ----------------------------------------------------------------- state
 
     @property
@@ -161,6 +181,7 @@ class Battle:
         self.player.energy = self.player.max_energy
         self._draw(self.cards_per_turn)
         self._player_phase = True
+        self._fire_triggers(TriggerPoint.TURN_START)
 
     def play_card(self, hand_index: int) -> Card:
         """Play the card at ``hand_index``, spending its cost and resolving effects."""
@@ -197,6 +218,7 @@ class Battle:
         )
         self.hand[:] = retained
         self._player_phase = False
+        self._fire_triggers(TriggerPoint.TURN_END)
 
         if self.is_over:
             return
@@ -250,6 +272,15 @@ class Battle:
                 target.apply_status(effect.status, effect.stacks, effect.duration)
             case _:  # pragma: no cover - every EffectKind is handled above
                 raise AssertionError(f"unhandled effect kind {effect.kind!r}")
+
+    def _fire_triggers(self, point: TriggerPoint) -> None:
+        """Resolve every relic trigger at ``point``, in relic order, as the player."""
+        for relic in self.relics:
+            for trigger in relic.triggers:
+                if trigger.when is not point:
+                    continue
+                for effect in trigger.effects:
+                    self._resolve_effect(effect, self.player, self.enemy)
 
     def _enemy_act(self) -> None:
         """Carry out the enemy's intent, then choose the next one.
