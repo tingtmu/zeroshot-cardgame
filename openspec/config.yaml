@@ -35,12 +35,17 @@ context: |
   Changes are applied by a Zeroshot graph (profile cardgame-openspec), not by /opsx:apply.
   The graph archives the change itself with `openspec archive -y`, then runs
   `openspec validate --all --strict` and `uv run --frozen pytest -q` before merging.
+  Goals arrive as GitHub issues labelled `goal`; a propose graph (profile cardgame-openspec-propose) drafts the change,
+  a human merges the proposal PR, then the apply graph implements it. A QA reviewer plays seeded battles through the
+  public API and README only, so behavior must be reachable through the normal battle flow and documented.
   Pure-logic Python engine (uv + pytest); content lives only in JSON data files; all randomness is seeded.
 
 rules:
   specs:
     - A delta spec that creates a NEW capability MUST start with a `## Purpose` section (one or two sentences); otherwise archive leaves a placeholder Purpose and strict validation fails.
     - Every Requirement has at least one `#### Scenario` with WHEN/THEN that a unit test can assert directly (concrete numbers, a fixed seed where randomness is involved).
+    - Every change that adds or changes gameplay MUST include one full-battle Scenario - a seeded battle played through the normal flow (start_turn, play_card, end_turn until it ends) in which the new behavior actually happens, with the observable outcome in THEN. A helper that nothing in the battle flow calls does not satisfy a goal.
   tasks:
     - Each task names the test(s) it adds; the last task is "uv run pytest passes".
     - Never include a task to archive the change or to edit openspec/specs/ by hand.
+    - Include a task to update README.md for every user-visible behavior.
