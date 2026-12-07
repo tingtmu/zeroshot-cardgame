@@ -25,6 +25,7 @@ from cardgame.loader import (
 )
 from cardgame.models import Card, Effect, EffectKind, Status, StatusKind, Target, Unit
 from cardgame.relics import Relic, Trigger, TriggerPoint
+from cardgame.rewards import CardReward, offer_card_reward
 from cardgame.statuses import (
     DEFAULT_STATUSES_PATH,
     StatusDataError,
@@ -39,12 +40,14 @@ __all__ = [
     "BattleError",
     "Card",
     "CardDataError",
+    "CardReward",
     "Relic",
     "RelicDataError",
     "Trigger",
     "TriggerPoint",
     "load_relics",
     "parse_relics",
+    "offer_card_reward",
     "DEFAULT_CARDS_PATH",
     "DEFAULT_ENEMIES_PATH",
     "DEFAULT_STATUSES_PATH",
