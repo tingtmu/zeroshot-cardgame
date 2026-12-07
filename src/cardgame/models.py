@@ -33,6 +33,7 @@ class StatusKind(str, Enum):
     POISON = "poison"
     WEAK = "weak"
     SHIELD = "shield"
+    VULNERABLE = "vulnerable"
 
 
 class Target(str, Enum):

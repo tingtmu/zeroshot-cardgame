@@ -21,6 +21,14 @@
         {"type": "damage", "amount": 3},
         {"type": "apply_status", "status": "poison", "stacks": 2, "duration": 3}
       ]
+    },
+    {
+      "name": "Bash",
+      "cost": 1,
+      "effects": [
+        {"type": "damage", "amount": 4},
+        {"type": "apply_status", "status": "vulnerable", "stacks": 1, "duration": 2}
+      ]
     }
   ]
 }

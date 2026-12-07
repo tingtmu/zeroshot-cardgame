@@ -11,7 +11,9 @@ Expected format::
       "statuses": [
         {"kind": "poison", "turn_end_damage_per_stack": true, "stacks_lost_per_turn": 1},
         {"kind": "weak", "outgoing_damage_reduction_per_stack": 25},
-        {"kind": "shield", "absorbs_damage": true}
+        {"kind": "shield", "absorbs_damage": true},
+        {"kind": "vulnerable", "incoming_damage_increase_percent": 50,
+         "enemy_applied_skips_first_tick": true}
       ]
     }
 
@@ -36,6 +38,8 @@ _RULE_KEYS = {
     "turn_end_damage_per_stack",
     "stacks_lost_per_turn",
     "outgoing_damage_reduction_per_stack",
+    "incoming_damage_increase_percent",
+    "enemy_applied_skips_first_tick",
 }
 
 
@@ -54,6 +58,14 @@ class StatusRules:
       damage). A status whose stacks reach 0 is removed.
     * ``outgoing_damage_reduction_per_stack``: each stack reduces damage dealt
       by the holder by this many percent (total reduction capped at 100).
+    * ``incoming_damage_increase_percent``: attack damage taken by the holder is
+      increased by this many percent, once while the status is present, however
+      many stacks it has (rounded down; applied by the battle engine).
+    * ``enemy_applied_skips_first_tick``: when an enemy's action applies this
+      status, the status resolution that ends that same enemy turn does not tick
+      it (no damage, stack loss or duration loss). Without this, a status the
+      enemy applies would lose a turn of duration before the player ever acts
+      with it. Statuses without this flag tick as usual.
 
     Every status's duration (in turns) ticks down at status resolution and the
     status is removed when it reaches 0.
@@ -64,11 +76,17 @@ class StatusRules:
     turn_end_damage_per_stack: bool = False
     stacks_lost_per_turn: int = 0
     outgoing_damage_reduction_per_stack: int = 0
+    incoming_damage_increase_percent: int = 0
+    enemy_applied_skips_first_tick: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, StatusKind):
             raise TypeError(f"kind must be a StatusKind, got {self.kind!r}")
-        for name in ("absorbs_damage", "turn_end_damage_per_stack"):
+        for name in (
+            "absorbs_damage",
+            "turn_end_damage_per_stack",
+            "enemy_applied_skips_first_tick",
+        ):
             if not isinstance(getattr(self, name), bool):
                 raise TypeError(f"{name} must be a bool")
         if isinstance(self.stacks_lost_per_turn, bool) or not isinstance(
@@ -82,6 +100,11 @@ class StatusRules:
             raise TypeError("outgoing_damage_reduction_per_stack must be an int")
         if not 0 <= reduction <= 100:
             raise ValueError("outgoing_damage_reduction_per_stack must be in 0..100")
+        increase = self.incoming_damage_increase_percent
+        if isinstance(increase, bool) or not isinstance(increase, int):
+            raise TypeError("incoming_damage_increase_percent must be an int")
+        if increase < 0:
+            raise ValueError("incoming_damage_increase_percent must be >= 0")
 
 
 def _parse_rule(raw: Any, index: int) -> StatusRules:

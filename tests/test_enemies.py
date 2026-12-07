@@ -41,7 +41,7 @@ class TestDefaultEnemies:
     def test_bundled_file_exists_and_loads_two_enemies(self):
         assert DEFAULT_ENEMIES_PATH.exists()
         enemies = load_default_enemies()
-        assert set(enemies) == {"Slime", "Cultist"}
+        assert set(enemies) == {"Slime", "Cultist", "Brute"}
         assert enemies["Slime"].gold_drop == 10
         assert enemies["Cultist"].gold_drop == 15
 
@@ -264,6 +264,26 @@ class TestEnemyAI:
 
 # Baseline-specs scenarios (openspec/changes/baseline-specs/specs/enemy-ai/spec.md)
 class TestBaselineEnemyScenarios:
+    def test_bundled_brute_loads_as_slam_then_bellow(self):
+        brute = load_default_enemies()["Brute"]
+        assert brute.pattern.mode is IntentMode.CYCLE
+        slam, bellow = brute.pattern.intents
+        assert slam.name == "Slam"
+        assert slam.effects == (Effect(kind=EffectKind.DAMAGE, amount=5),)
+        assert bellow.name == "Bellow"
+        assert len(bellow.effects) == 1
+        effect = bellow.effects[0]
+        assert effect.kind is EffectKind.APPLY_STATUS
+        assert effect.status is StatusKind.VULNERABLE
+        assert effect.stacks == 1
+        assert effect.duration == 2
+        assert effect.effective_target is Target.OPPONENT
+
+    def test_bundled_brute_has_max_hp_30_and_drop_12(self):
+        brute = load_default_enemies()["Brute"]
+        assert brute.max_hp == 30
+        assert brute.gold_drop == 12
+
     def test_bundled_slime_has_max_hp_30_and_cultist_has_40(self):
         enemies = load_default_enemies()
         assert enemies["Slime"].max_hp == 30

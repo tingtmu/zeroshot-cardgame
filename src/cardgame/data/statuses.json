@@ -12,6 +12,11 @@
     {
       "kind": "shield",
       "absorbs_damage": true
+    },
+    {
+      "kind": "vulnerable",
+      "incoming_damage_increase_percent": 50,
+      "enemy_applied_skips_first_tick": true
     }
   ]
 }

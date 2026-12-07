@@ -447,3 +447,96 @@ class TestBaselineStatusScenarios:
         assert battle.enemy.hp == 100
         poison = battle.enemy.get_status(StatusKind.POISON)
         assert (poison.stacks, poison.duration) == (1, 2)
+
+
+# Vulnerable: incoming attack damage is increased by the status rule's
+# ``incoming_damage_increase_percent`` (50 bundled), rounded down, once per
+# status regardless of stacks. Order: weak, then vulnerable, then shield.
+
+
+def _bash() -> Card:
+    return load_default_cards()["Bash"]
+
+
+class TestVulnerable:
+    def test_vulnerable_adds_half_of_a_strike(self):
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.start_turn()
+        battle.play_card(0)  # Strike: 6 -> 9
+        assert battle.enemy.hp == 91
+
+    def test_vulnerable_rounds_down(self):
+        # Venom Dart's damage effect is 3; 3 * 150 // 100 = 4 (not 4.5).
+        battle = _battle([_venom()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.enemy.hp == 96
+
+    def test_vulnerable_does_not_amplify_poison(self):
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.enemy.apply_status(StatusKind.POISON, stacks=2, duration=3)
+        _end_turns(battle, 1)
+        # Poison deals its 2 stacks unmodified; vulnerable does not apply to status damage.
+        assert battle.enemy.hp == 98
+
+    def test_vulnerable_does_not_scale_with_stacks(self):
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=3, duration=2)
+        battle.start_turn()
+        battle.play_card(0)  # still +50%, not +150%
+        assert battle.enemy.hp == 91
+
+    def test_weak_applies_before_vulnerable(self):
+        # Weak 2 stacks = 50% off: 6 -> 3. Vulnerable +50%: 3 -> 4.
+        battle = _battle([_strike()])
+        battle.player.apply_status(StatusKind.WEAK, stacks=2, duration=2)
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.enemy.hp == 96
+
+    def test_vulnerable_applies_before_shield(self):
+        # 6 -> 9 with vulnerable; shield absorbs 5 of it; 4 reaches HP.
+        battle = _battle([_strike()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.enemy.apply_status(StatusKind.SHIELD, stacks=5, duration=1)
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.enemy.hp == 96
+        assert battle.enemy.get_status(StatusKind.SHIELD) is None
+
+    def test_vulnerable_expires_after_its_duration(self):
+        battle = _battle([_strike(), _strike()])
+        battle.enemy.apply_status(StatusKind.VULNERABLE, stacks=1, duration=1)
+        _end_turns(battle, 1)
+        assert battle.enemy.get_status(StatusKind.VULNERABLE) is None
+        battle.start_turn()
+        battle.play_card(0)  # plain Strike: 6
+        assert battle.enemy.hp == 94
+
+    def test_bash_damages_and_applies_vulnerable_to_enemy(self):
+        battle = _battle([_bash()])
+        battle.start_turn()
+        battle.play_card(0)
+        assert battle.enemy.hp == 96  # Bash's own damage lands before vulnerable exists
+        vulnerable = battle.enemy.get_status(StatusKind.VULNERABLE)
+        assert (vulnerable.stacks, vulnerable.duration) == (1, 2)
+
+    def test_player_applied_vulnerable_still_ticks_at_turn_end(self):
+        # Only enemy actions get the enemy_applied_skips_first_tick exemption.
+        battle = _battle([_bash()])
+        battle.start_turn()
+        battle.play_card(0)  # vulnerable (1, 2) on the enemy
+        battle.end_turn()
+        vulnerable = battle.enemy.get_status(StatusKind.VULNERABLE)
+        assert (vulnerable.stacks, vulnerable.duration) == (1, 1)
+
+    def test_bash_on_vulnerable_enemy_deals_increased_damage(self):
+        battle = _battle([_bash(), _bash()])
+        battle.start_turn()
+        battle.play_card(0)  # 4, then vulnerable 1 for 2 turns
+        battle.play_card(0)  # 4 -> 6
+        assert battle.enemy.hp == 100 - 4 - 6

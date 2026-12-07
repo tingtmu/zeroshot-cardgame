@@ -53,6 +53,28 @@
           }
         ]
       }
+    },
+    {
+      "name": "Brute",
+      "max_hp": 30,
+      "gold_drop": 12,
+      "pattern": {
+        "mode": "cycle",
+        "intents": [
+          {
+            "name": "Slam",
+            "effects": [
+              {"type": "damage", "amount": 5}
+            ]
+          },
+          {
+            "name": "Bellow",
+            "effects": [
+              {"type": "apply_status", "status": "vulnerable", "stacks": 1, "duration": 2}
+            ]
+          }
+        ]
+      }
     }
   ]
 }

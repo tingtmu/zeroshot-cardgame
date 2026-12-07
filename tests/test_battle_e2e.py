@@ -187,3 +187,97 @@ def test_seeded_win_pays_for_one_removal():
     assert second_removed.name == "Strike"
     assert len(second_battle.player.deck) == len(battle.player.deck)
     assert second_battle.player.gold == battle.player.gold
+
+
+# Vulnerable through the normal battle flow: Bash on the player's side, Brute's
+# Slam/Bellow cycle on the enemy's side. Spec: openspec/changes/i20-add-a-vulnerable-status-that/specs/enemy-ai/spec.md
+
+
+def _brute_policy(battle: Battle) -> int | None:
+    """Strike while Brute is vulnerable, otherwise Bash to make it vulnerable.
+
+    Falls back to any affordable card. Returns a hand index or None.
+    """
+    affordable = [i for i, c in enumerate(battle.hand) if c.cost <= battle.player.energy]
+    if not affordable:
+        return None
+    brute_vulnerable = battle.enemy.get_status(StatusKind.VULNERABLE) is not None
+
+    def first(name: str) -> int | None:
+        return next((i for i in affordable if battle.hand[i].name == name), None)
+
+    preferred = ("Strike", "Bash") if brute_vulnerable else ("Bash", "Strike")
+    for name in preferred:
+        index = first(name)
+        if index is not None:
+            return index
+    return affordable[0]
+
+
+def _run_brute_bash_battle(seed: int = 42) -> dict:
+    cards = load_default_cards()
+    deck = [cards["Bash"]] * 20 + [cards["Strike"]] * 20
+    definition = load_default_enemies()["Brute"]
+    battle = Battle(
+        Unit(name="Hero", max_hp=40, max_energy=3, deck=deck),
+        definition.create_unit(),
+        seed=seed,
+        enemy_ai=definition.create_ai(),
+    )
+    log = []
+    strikes_on_vulnerable_brute = []  # hp lost by Brute to a Strike while it had vulnerable
+    slams_on_vulnerable_hero = []  # hp lost by Hero to Slam while it had vulnerable
+    while not battle.is_over and battle.turn < MAX_TURNS:
+        battle.start_turn()
+        # One card per turn: a Bash-then-Strike player that plays every card
+        # kills Brute on turn 2, before its Bellow can make the hero vulnerable
+        # for a Slam. Pacing the play keeps Brute alive long enough for both
+        # kinds of hit to happen.
+        index = _brute_policy(battle)
+        if index is not None:
+            card = battle.hand[index]
+            brute_vulnerable = battle.enemy.get_status(StatusKind.VULNERABLE) is not None
+            brute_hp = battle.enemy.hp
+            battle.play_card(index)
+            if card.name == "Strike" and brute_vulnerable:
+                strikes_on_vulnerable_brute.append(brute_hp - battle.enemy.hp)
+        if not battle.is_over:
+            intent = battle.enemy_intent.name
+            hero_vulnerable = battle.player.get_status(StatusKind.VULNERABLE) is not None
+            hero_hp = battle.player.hp
+            battle.end_turn()
+            if intent == "Slam" and hero_vulnerable:
+                slams_on_vulnerable_hero.append(hero_hp - battle.player.hp)
+        log.append(
+            {
+                "turn": battle.turn,
+                "hero_hp": battle.player.hp,
+                "brute_hp": battle.enemy.hp,
+                "gold": battle.player.gold,
+            }
+        )
+    return {
+        "winner": battle.winner.name if battle.winner else None,
+        "gold": battle.player.gold,
+        "gold_dropped": battle.gold_dropped,
+        "strikes_on_vulnerable_brute": strikes_on_vulnerable_brute,
+        "slams_on_vulnerable_hero": slams_on_vulnerable_hero,
+        "log": log,
+    }
+
+
+def test_seeded_brute_battle_uses_vulnerable():
+    result = _run_brute_bash_battle(42)
+    assert result["winner"] == "Hero"
+    # Strike is 6; vulnerable makes it 9 on Brute.
+    assert 9 in result["strikes_on_vulnerable_brute"]
+    # Slam is 5; vulnerable makes it 7 on the hero.
+    assert 7 in result["slams_on_vulnerable_hero"]
+    assert result["gold"] == 12
+    assert result["gold_dropped"] == 12
+
+
+def test_seeded_brute_battle_is_reproducible():
+    first = _run_brute_bash_battle(42)
+    second = _run_brute_bash_battle(42)
+    assert first == second

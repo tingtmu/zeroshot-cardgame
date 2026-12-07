@@ -12,8 +12,8 @@ are never drawn again for the rest of the battle.
 Card effects are dispatched generically from ``EffectKind``; nothing here is
 specific to a particular card. Status behaviour is likewise generic: each
 status's ``StatusRules`` (loaded from ``data/statuses.json``) decide whether it
-absorbs damage, deals damage at status resolution, loses stacks, or reduces
-outgoing damage. All randomness comes from a ``random.Random`` seeded at
+absorbs damage, deals damage at status resolution, loses stacks, reduces
+outgoing damage, or increases incoming attack damage. All randomness comes from a ``random.Random`` seeded at
 construction, so a battle is exactly reproducible from its seed and its
 sequence of actions.
 
@@ -34,6 +34,11 @@ triggers fire at ``battle_start`` (end of ``__init__``), ``turn_start`` (end of
 ``start_turn``, after the draw) and ``turn_end`` (in ``end_turn`` after the
 discard, before the enemy acts). Relic effects resolve through the same code
 as card effects, with the player as the acting unit.
+
+Attack damage is modified in a fixed order: the attacker's outgoing modifiers
+(weak) first, then the target's incoming modifiers (vulnerable), then the
+target's absorbing statuses (shield). Status damage such as poison skips the
+modifiers.
 
 Enemy action: when an ``EnemyAI`` is supplied, the enemy performs its current
 intent (the same effect resolution cards use, with the enemy as the acting
@@ -137,6 +142,9 @@ class Battle:
         # Number of turns started so far. 0 means no turn has begun yet.
         self.turn = 0
         self._player_phase = False
+        # (id of unit, kind) of statuses an enemy action applied this turn whose
+        # first status resolution must be skipped (see enemy_applied_skips_first_tick).
+        self._skip_first_tick: set[tuple[int, StatusKind]] = set()
 
         self.relics: list[Relic] = []
         seen_relics: set[str] = set()
@@ -266,7 +274,7 @@ class Battle:
         target = actor if effect.effective_target is Target.SELF else opponent
         match effect.kind:
             case EffectKind.DAMAGE:
-                self._deal_damage(target, self._outgoing_damage(actor, effect.amount))
+                self._deal_damage(target, self._incoming_damage(target, self._outgoing_damage(actor, effect.amount)))
             case EffectKind.SHIELD:
                 target.apply_status(StatusKind.SHIELD, stacks=effect.amount, duration=_SHIELD_DURATION)
             case EffectKind.DRAW:
@@ -274,6 +282,8 @@ class Battle:
             case EffectKind.APPLY_STATUS:
                 assert effect.status is not None  # guaranteed by Effect validation
                 target.apply_status(effect.status, effect.stacks, effect.duration)
+                if actor is self.enemy and self.status_rules[effect.status].enemy_applied_skips_first_tick:
+                    self._skip_first_tick.add((id(target), effect.status))
             case _:  # pragma: no cover - every EffectKind is handled above
                 raise AssertionError(f"unhandled effect kind {effect.kind!r}")
 
@@ -292,7 +302,8 @@ class Battle:
         Without an AI, falls back to the fixed placeholder attack.
         """
         if self._enemy_ai is None or self._enemy_intent is None:
-            self._deal_damage(self.player, self._outgoing_damage(self.enemy, self.enemy_attack))
+            attack = self._outgoing_damage(self.enemy, self.enemy_attack)
+            self._deal_damage(self.player, self._incoming_damage(self.player, attack))
             return
         for effect in self._enemy_intent.effects:
             self._resolve_effect(effect, self.enemy, self.player)
@@ -339,16 +350,32 @@ class Battle:
         reduction = min(reduction, 100)
         return amount * (100 - reduction) // 100
 
+    def _incoming_damage(self, target: Unit, amount: int) -> int:
+        """Apply ``target``'s damage-taken modifiers (e.g. vulnerable) to ``amount``.
+
+        Each status the target carries contributes its
+        ``incoming_damage_increase_percent`` once, regardless of stacks. The
+        result is rounded down.
+        """
+        increase = 0
+        for kind in target.statuses:
+            increase += self.status_rules[kind].incoming_damage_increase_percent
+        return amount * (100 + increase) // 100
+
     def _resolve_end_of_turn_statuses(self) -> None:
         """Status resolution step: tick every status on both units.
 
         The player is resolved first, then the enemy. Stops early if a unit
-        dies, since the battle is then over.
+        dies, since the battle is then over. A status applied by the enemy's
+        action this turn is skipped here once (see ``_skip_first_tick``).
         """
+        skip, self._skip_first_tick = self._skip_first_tick, set()
         for unit in (self.player, self.enemy):
             for kind, status in list(unit.statuses.items()):
                 if self.is_over:
                     return
+                if (id(unit), kind) in skip:
+                    continue
                 self._tick_status(unit, kind, status)
 
     def _tick_status(self, unit: Unit, kind: StatusKind, status: Status) -> None:

@@ -299,3 +299,48 @@ class TestBaselineEnemyAIScenarios:
         first = run()
         assert len(first) == 10
         assert first == run()
+
+
+class TestVulnerableThroughEnemyIntents:
+    def test_vulnerable_increases_slam_on_player(self):
+        data = _custom([{"name": "Slam", "effects": [{"type": "damage", "amount": 5}]}])
+        battle = _battle([_strike()], "Custom", data=data)
+        battle.player.apply_status(StatusKind.VULNERABLE, stacks=1, duration=2)
+        battle.start_turn()
+        battle.end_turn()  # Slam 5 -> 7
+        assert battle.player.hp == 40 - 7
+
+    def test_bellow_gives_player_vulnerable(self):
+        # Brute's cycle is Slam then Bellow. Each end_turn performs one enemy
+        # action and then status resolution. A status applied by Bellow is
+        # skipped by the resolution that ends that same enemy turn (the status
+        # rule enemy_applied_skips_first_tick), so it reads duration 2 once
+        # end_turn returns.
+        definition = load_default_enemies()["Brute"]
+        battle = Battle(
+            _hero([_strike()]), definition.create_unit(), seed=1, enemy_ai=definition.create_ai()
+        )
+        battle.start_turn()
+        battle.end_turn()  # Slam
+        assert battle.player.get_status(StatusKind.VULNERABLE) is None
+        battle.start_turn()
+        battle.end_turn()  # Bellow
+        vulnerable = battle.player.get_status(StatusKind.VULNERABLE)
+        assert (vulnerable.stacks, vulnerable.duration) == (1, 2)
+
+    def test_bellow_vulnerable_increases_next_slam_then_ticks_down(self):
+        # Seeded flow through the public API only: Slam (5), Bellow, then Slam
+        # against the vulnerable player (5 -> 7). Player HP: 40 -> 35 -> 35 -> 28.
+        definition = load_default_enemies()["Brute"]
+        battle = Battle(
+            _hero([_strike()]), definition.create_unit(), seed=1, enemy_ai=definition.create_ai()
+        )
+        for _ in range(2):  # Slam, Bellow
+            battle.start_turn()
+            battle.end_turn()
+        assert battle.player.hp == 35
+        battle.start_turn()
+        battle.end_turn()  # Slam while vulnerable
+        assert battle.player.hp == 35 - 7
+        vulnerable = battle.player.get_status(StatusKind.VULNERABLE)
+        assert (vulnerable.stacks, vulnerable.duration) == (1, 1)
