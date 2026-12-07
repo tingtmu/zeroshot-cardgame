@@ -168,6 +168,10 @@ class Unit:
     hp: int | None = None
     energy: int | None = None
     statuses: dict[StatusKind, Status] = field(default_factory=dict)
+    # Gold held by a player; persists across battles with the deck.
+    gold: int = 0
+    # Gold this unit yields when defeated. Only enemy units set it.
+    gold_drop: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -187,6 +191,8 @@ class Unit:
         for card in self.deck:
             if not isinstance(card, Card):
                 raise TypeError(f"deck entries must be Card, got {card!r}")
+        _require_int("gold", self.gold, 0)
+        _require_int("gold_drop", self.gold_drop, 0)
 
     @property
     def is_alive(self) -> bool:

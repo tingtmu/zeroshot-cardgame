@@ -72,7 +72,9 @@ first and then the enemy. Battles can be given custom rules via
 ## Enemies
 
 Enemies are defined in `src/cardgame/data/enemies.json`. Each has a name, `max_hp`,
-optional `max_energy` (default 0), and a `pattern`:
+optional `max_energy` (default 0), optional `gold_drop` (default 0, must be >= 0;
+the gold the player receives when this enemy is defeated, see
+[Gold and card removal](#gold-and-card-removal)), and a `pattern`:
 
 - `"mode": "cycle"`: intents are used in order, wrapping around.
 - `"mode": "weighted"`: each intent has a `weight` (default 1), chosen with the
@@ -97,8 +99,8 @@ effect format as cards. Enemy intents may not use `draw`, since enemies have no 
 }
 ```
 
-Bundled examples are `Slime` (a cycle of attack then shield) and `Cultist` (a
-weighted mix of attack, poison and shield). To use one:
+Bundled examples are `Slime` (a cycle of attack then shield, `gold_drop` 10) and
+`Cultist` (a weighted mix of attack, poison and shield, `gold_drop` 15). To use one:
 
 ```python
 from cardgame import Battle, Unit, load_default_cards, load_default_enemies
@@ -109,4 +111,34 @@ battle.enemy_intent  # the Intent the enemy will perform at end_turn()
 ```
 
 Enemy intents are chosen when the battle starts and again after each enemy action.
+
+## Gold and card removal
+
+Defeating an enemy pays its `gold_drop` to the player's `gold` once, whether the
+damage came from a card, a relic or poison. A battle the player loses pays nothing.
+Gold is a fixed amount per enemy, so a seeded battle always pays the same gold.
+
+After a won battle, the player can spend 25 gold (`REMOVAL_COST`) to delete one
+card from their deck. One removal is offered per battle:
+
+```python
+from cardgame import Battle, Unit, load_default_cards, load_default_enemies
+from cardgame import offer_card_removal
+
+cards = load_default_cards()
+hero = Unit(name="Hero", max_hp=20, max_energy=3, deck=[cards["Strike"]] * 40, gold=15)
+slime = load_default_enemies()["Slime"]
+battle = Battle(hero, slime.create_unit(), seed=42, enemy_ai=slime.create_ai())
+
+# ... play the battle with start_turn(), play_card(i) and end_turn() until it is over ...
+
+# Once the player has won, the Slime's drop of 10 brings gold to 25.
+removal = offer_card_removal(battle)   # BattleError if the battle is not over or was lost
+removed = removal.remove(0)            # spends 25 gold, deletes deck[0], returns the card
+```
+
+`remove(index)` raises `BattleError` and changes nothing if the player has less
+than 25 gold, the index is not an int or is outside the deck, or the removal was
+already used. The limit is per battle: calling `offer_card_removal(battle)` again
+after a removal raises `BattleError` too, so the player cannot pay twice.
 

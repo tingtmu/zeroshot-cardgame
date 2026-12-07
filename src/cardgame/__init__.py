@@ -25,6 +25,7 @@ from cardgame.loader import (
 )
 from cardgame.models import Card, Effect, EffectKind, Status, StatusKind, Target, Unit
 from cardgame.relics import Relic, Trigger, TriggerPoint
+from cardgame.removal import REMOVAL_COST, CardRemoval, offer_card_removal
 from cardgame.rewards import CardReward, offer_card_reward
 from cardgame.statuses import (
     DEFAULT_STATUSES_PATH,
@@ -41,6 +42,8 @@ __all__ = [
     "Card",
     "CardDataError",
     "CardReward",
+    "CardRemoval",
+    "REMOVAL_COST",
     "Relic",
     "RelicDataError",
     "Trigger",
@@ -48,6 +51,7 @@ __all__ = [
     "load_relics",
     "parse_relics",
     "offer_card_reward",
+    "offer_card_removal",
     "DEFAULT_CARDS_PATH",
     "DEFAULT_ENEMIES_PATH",
     "DEFAULT_STATUSES_PATH",

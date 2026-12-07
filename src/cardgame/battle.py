@@ -113,6 +113,10 @@ class Battle:
         self.cards_per_turn = cards_per_turn
         self.enemy_attack = enemy_attack
         self.status_rules: dict[StatusKind, StatusRules] = dict(status_rules)
+        # Gold credited to the player when the enemy is defeated (0 until then).
+        self.gold_dropped = 0
+        # Set once a card removal has been paid for this battle (see cardgame.removal).
+        self.removal_claimed = False
 
         self.rng = random.Random(seed)
         self.draw_pile: list[Card] = list(player.deck)
@@ -299,7 +303,12 @@ class Battle:
 
         Absorbing statuses (shield) are consumed in application order. Whatever
         is left after they are exhausted is subtracted from HP, floored at 0.
+
+        If this hit takes the enemy from above 0 HP to 0, the enemy's
+        ``gold_drop`` is credited to the player once. Every HP loss goes through
+        here (cards, relics and poison), so this is the only credit point.
         """
+        was_alive = target.hp > 0
         remaining = amount
         for kind, status in list(target.statuses.items()):
             if remaining <= 0:
@@ -312,6 +321,9 @@ class Battle:
             if status.stacks == 0:
                 del target.statuses[kind]
         target.hp = max(0, target.hp - remaining)
+        if target is self.enemy and was_alive and target.hp == 0:
+            self.player.gold += self.enemy.gold_drop
+            self.gold_dropped = self.enemy.gold_drop
 
     def _outgoing_damage(self, source: Unit, amount: int) -> int:
         """Apply ``source``'s damage-dealt modifiers (e.g. weak) to ``amount``.

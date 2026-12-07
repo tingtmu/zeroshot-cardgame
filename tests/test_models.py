@@ -190,3 +190,18 @@ class TestCardKeywords:
     def test_rejects_non_keyword_entries(self):
         with pytest.raises(TypeError):
             Card(name="X", cost=0, keywords=["exhaust"])  # type: ignore[list-item]
+
+
+# Gold on units (openspec/changes/i15-enemies-drop-gold-when-they/specs/gold-drops/spec.md)
+def test_unit_gold_defaults_to_zero():
+    unit = Unit(name="Hero", max_hp=10, max_energy=3)
+    assert unit.gold == 0
+    assert unit.gold_drop == 0
+
+
+@pytest.mark.parametrize("field_name", ["gold", "gold_drop"])
+def test_unit_gold_rejects_negative_values(field_name):
+    with pytest.raises(ValueError, match=f"{field_name} must be >= 0"):
+        Unit(name="Hero", max_hp=10, max_energy=3, **{field_name: -1})
+    with pytest.raises(TypeError, match=f"{field_name} must be an int"):
+        Unit(name="Hero", max_hp=10, max_energy=3, **{field_name: True})
