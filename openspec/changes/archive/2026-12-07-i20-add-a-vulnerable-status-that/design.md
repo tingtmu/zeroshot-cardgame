@@ -9,6 +9,7 @@ Statuses are data-driven: `src/cardgame/data/statuses.json` is parsed into `Stat
 - **Where it applies.** A helper `_incoming_damage(target, amount)` returns `amount * (100 + total_percent) // 100`. It is called from the `DAMAGE` branch of `_resolve_effect` (covers cards, relics and enemy intents) and from the placeholder attack in `_enemy_act`. It is not called from `_deal_damage`, so poison, which calls `_deal_damage` directly from `_tick_status`, is unaffected.
 - **Order.** Attacker's weak is applied in `_outgoing_damage` first, then `_incoming_damage`, then `_deal_damage` consumes shield. That gives: weak, vulnerable, shield.
 - **Rounding.** Integer floor division, so the result always rounds down.
+- **Enemy-applied duration.** Status resolution ticks every status at the end of the turn, including one the enemy's action just applied, so a plain `duration 2` would read 1 after `Bellow`. Spec and README require 2. The fix is an opt-in rule key, `enemy_applied_skips_first_tick`, set only on `vulnerable`. Statuses applied by an enemy action with that flag skip the resolution that ends that turn. Harden's shield, Venom Spit's poison and player-applied statuses like Bash keep the existing timing, so Slime and Cultist seeded traces are unchanged.
 
 ## Risks
 

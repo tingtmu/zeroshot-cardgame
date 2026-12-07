@@ -39,10 +39,14 @@ Cards are data, not code. Add an entry to `src/cardgame/data/cards.json`:
 ```
 
 Supported effect types: `damage`, `shield`, `draw` (use `amount`), and
-`apply_status` (use `status` = `poison` | `weak` | `shield`, plus `stacks`
+`apply_status` (use `status` = `poison` | `weak` | `shield` | `vulnerable`, plus `stacks`
 and `duration`, both >= 1). Damage, shield and status effects also accept an
 optional `"target"`: `"self"` or `"opponent"`. By default `shield` targets the
 performing unit and everything else targets the opponent.
+
+Bundled cards are `Strike` (6 damage), `Guard` (5 shield), `Venom Dart` (3 damage,
+then 2 stacks of poison for 3 turns) and `Bash` (cost 1, 4 damage, then 1 stack of
+vulnerable for 2 turns on the opponent).
 
 ## Status effects
 
@@ -56,6 +60,8 @@ already knows how to run:
 | `turn_end_damage_per_stack` | Unit takes damage equal to its stacks at status resolution. |
 | `stacks_lost_per_turn` | Stacks removed at status resolution; removed at 0 stacks. |
 | `outgoing_damage_reduction_per_stack` | Percent less damage dealt per stack (capped at 100, rounded down). |
+| `incoming_damage_increase_percent` | Percent more attack damage taken while the status is present, counted once regardless of stacks (rounded down). Does not apply to poison or other status damage. |
+| `enemy_applied_skips_first_tick` | When an enemy's action applies the status, the status resolution that ends that enemy turn does not tick it (no damage, stack or duration loss). Statuses without this flag tick as usual. |
 
 Current definitions:
 
@@ -63,10 +69,22 @@ Current definitions:
 - `weak`: each stack reduces damage the holder deals by 25%.
 - `shield`: stacks are absorbed damage. A `shield` effect grants a shield that
   lasts one turn; an `apply_status` shield lasts its `duration`.
+- `vulnerable`: attack damage the holder takes is increased by 50%, rounded down
+  (a 6 Strike deals 9, a 5 attack deals 7, a 3 attack deals 4). The increase does
+  not grow with stacks and does not change poison damage. Applied by an enemy's
+  action (such as `Brute`'s `Bellow`), it reads duration 2 once that enemy turn
+  ends; applied by the player (such as `Bash`), it ticks down at the end of the
+  player's turn as usual.
+
+Damage from an attack is modified in this order: the attacker's `weak` reduces
+it, then the target's `vulnerable` increases it, then the target's `shield`
+absorbs it.
 
 Every status's duration ticks down by one at status resolution and the status
 is removed at 0. Status resolution runs after the enemy acts, for the player
-first and then the enemy. Battles can be given custom rules via
+first and then the enemy. A status applied by an enemy action is exempt from
+that same resolution only when its rule sets `enemy_applied_skips_first_tick`
+(bundled: `vulnerable`). Battles can be given custom rules via
 `Battle(..., status_rules=...)`.
 
 ## Enemies
@@ -99,8 +117,10 @@ effect format as cards. Enemy intents may not use `draw`, since enemies have no 
 }
 ```
 
-Bundled examples are `Slime` (a cycle of attack then shield, `gold_drop` 10) and
-`Cultist` (a weighted mix of attack, poison and shield, `gold_drop` 15). To use one:
+Bundled examples are `Slime` (a cycle of attack then shield, `gold_drop` 10),
+`Cultist` (a weighted mix of attack, poison and shield, `gold_drop` 15) and
+`Brute` (max HP 30, `gold_drop` 12, a cycle of `Slam` for 5 damage then `Bellow`,
+which gives the player 1 stack of vulnerable for 2 turns). To use one:
 
 ```python
 from cardgame import Battle, Unit, load_default_cards, load_default_enemies

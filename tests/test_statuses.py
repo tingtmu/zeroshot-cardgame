@@ -40,6 +40,14 @@ class TestDefaultData:
             absorbs_damage=True,
         )
 
+    def test_bundled_rules_define_vulnerable_at_50_percent(self):
+        rules = load_default_status_rules()
+        assert rules[StatusKind.VULNERABLE] == StatusRules(
+            kind=StatusKind.VULNERABLE,
+            incoming_damage_increase_percent=50,
+            enemy_applied_skips_first_tick=True,
+        )
+
 
 class TestParseStatusRules:
     def test_missing_fields_default_to_no_behaviour(self):
@@ -109,7 +117,9 @@ class TestParseStatusRules:
 
     def test_every_status_kind_must_have_rules(self):
         data = {"statuses": [{"kind": "poison"}, {"kind": "weak"}]}
-        with pytest.raises(StatusDataError, match="no rules defined for statuses \\['shield'\\]"):
+        with pytest.raises(
+            StatusDataError, match="no rules defined for statuses \\['shield', 'vulnerable'\\]"
+        ):
             parse_status_rules(data)
 
 
@@ -143,6 +153,15 @@ class TestStatusRulesValidation:
         with pytest.raises(ValueError):
             StatusRules(kind=StatusKind.WEAK, outgoing_damage_reduction_per_stack=101)
 
+    def test_negative_incoming_increase_is_rejected(self):
+        with pytest.raises(ValueError, match="incoming_damage_increase_percent must be >= 0"):
+            StatusRules(kind=StatusKind.VULNERABLE, incoming_damage_increase_percent=-10)
+        data = _all_kinds(vulnerable={"incoming_damage_increase_percent": -10})
+        with pytest.raises(StatusDataError, match="incoming_damage_increase_percent must be >= 0"):
+            parse_status_rules(data)
+
     def test_boolean_flags_must_be_bools(self):
         with pytest.raises(TypeError):
             StatusRules(kind=StatusKind.SHIELD, absorbs_damage=1)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            StatusRules(kind=StatusKind.VULNERABLE, enemy_applied_skips_first_tick=1)  # type: ignore[arg-type]
