@@ -42,6 +42,8 @@ class TestDefaultEnemies:
         assert DEFAULT_ENEMIES_PATH.exists()
         enemies = load_default_enemies()
         assert set(enemies) == {"Slime", "Cultist"}
+        assert enemies["Slime"].gold_drop == 10
+        assert enemies["Cultist"].gold_drop == 15
 
     def test_slime_is_a_cycle_of_attack_then_shield(self):
         slime = load_default_enemies()["Slime"]
@@ -297,3 +299,22 @@ class TestBaselineEnemyScenarios:
         names = [ai.choose(rng).name for _ in range(3000)]
         share = names.count("Dark Strike") / len(names)
         assert 0.45 <= share <= 0.55
+
+
+class TestGoldDrop:
+    # Spec: openspec/changes/i15-enemies-drop-gold-when-they/specs/enemy-ai/spec.md
+    def test_missing_gold_drop_defaults_to_zero(self):
+        # Scenario: Missing gold drop defaults to zero.
+        enemy = parse_enemies(_enemy_json(name="Dummy"))["Dummy"]
+        assert enemy.gold_drop == 0
+        assert enemy.create_unit().gold_drop == 0
+
+    def test_negative_gold_drop_is_rejected(self):
+        # Scenario: Negative gold drop is rejected.
+        with pytest.raises(EnemyDataError, match="gold_drop must be >= 0"):
+            parse_enemies(_enemy_json(name="Dummy", gold_drop=-1))
+
+    def test_gold_drop_is_passed_to_the_unit(self):
+        enemy = parse_enemies(_enemy_json(name="Dummy", gold_drop=7))["Dummy"]
+        assert enemy.gold_drop == 7
+        assert enemy.create_unit().gold_drop == 7

@@ -38,7 +38,9 @@ Expected format::
       ]
     }
 
-``max_energy`` is optional and defaults to 0. ``weight`` is only allowed in
+``max_energy`` is optional and defaults to 0. ``gold_drop`` is an optional
+non-negative integer (default 0): the gold the player receives when this enemy
+is defeated. ``weight`` is only allowed in
 ``weighted`` mode and defaults to 1. Enemy intents may not use ``draw``: enemies
 have no hand.
 
@@ -61,7 +63,7 @@ from cardgame.models import Effect, EffectKind, Unit, _require_int
 
 DEFAULT_ENEMIES_PATH = Path(__file__).parent / "data" / "enemies.json"
 
-_ENEMY_KEYS = {"name", "max_hp", "max_energy", "pattern"}
+_ENEMY_KEYS = {"name", "max_hp", "max_energy", "gold_drop", "pattern"}
 _PATTERN_KEYS = {"mode", "intents"}
 _INTENT_KEYS = {"name", "weight", "effects"}
 
@@ -124,17 +126,24 @@ class EnemyDefinition:
     max_hp: int
     max_energy: int
     pattern: IntentPattern
+    gold_drop: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("enemy name must be a non-empty string")
         _require_int("max_hp", self.max_hp, 1)
         _require_int("max_energy", self.max_energy, 0)
+        _require_int("gold_drop", self.gold_drop, 0)
         if not isinstance(self.pattern, IntentPattern):
             raise TypeError(f"pattern must be an IntentPattern, got {self.pattern!r}")
 
     def create_unit(self) -> Unit:
-        return Unit(name=self.name, max_hp=self.max_hp, max_energy=self.max_energy)
+        return Unit(
+            name=self.name,
+            max_hp=self.max_hp,
+            max_energy=self.max_energy,
+            gold_drop=self.gold_drop,
+        )
 
     def create_ai(self) -> EnemyAI:
         return EnemyAI(self.pattern)
@@ -238,6 +247,7 @@ def _parse_enemy(raw: Any, index: int) -> EnemyDefinition:
             max_hp=raw["max_hp"],
             max_energy=raw.get("max_energy", 0),
             pattern=pattern,
+            gold_drop=raw.get("gold_drop", 0),
         )
     except (TypeError, ValueError) as exc:
         raise EnemyDataError(f"{where}: {exc}") from exc

@@ -6,6 +6,7 @@ from cardgame.battle import Battle
 from cardgame.enemies import load_default_enemies
 from cardgame.loader import load_default_cards
 from cardgame.models import StatusKind, Unit
+from cardgame.removal import offer_card_removal
 
 MAX_TURNS = 200
 
@@ -120,3 +121,69 @@ def test_same_seed_and_actions_give_identical_hands_and_hp_each_turn():
     first, second = run(), run()
     assert len(first) == 3
     assert first == second
+
+
+# Gold drops and card removal, played through the normal battle flow.
+# Spec: openspec/changes/i15-enemies-drop-gold-when-they/specs/{gold-drops,card-removal}/spec.md
+
+
+def _play_strike_slime_battle(starting_gold: int = 0):
+    """Seed 42, hero max HP 20 / energy 3 / 40 Strike, against the bundled Slime.
+
+    Plays every turn with ``start_turn``, ``play_card`` and ``end_turn``, and
+    returns the battle with a per-turn log of (gold, hero HP).
+    """
+    cards = load_default_cards()
+    hero = Unit(
+        name="Hero",
+        max_hp=20,
+        max_energy=3,
+        deck=[cards["Strike"]] * 40,
+        gold=starting_gold,
+    )
+    definition = load_default_enemies()["Slime"]
+    battle = Battle(hero, definition.create_unit(), seed=42, enemy_ai=definition.create_ai())
+    log = []
+    while not battle.is_over and battle.turn < MAX_TURNS:
+        battle.start_turn()
+        while not battle.is_over and any(
+            card.cost <= battle.player.energy for card in battle.hand
+        ):
+            index = next(
+                i for i, card in enumerate(battle.hand) if card.cost <= battle.player.energy
+            )
+            battle.play_card(index)
+        if not battle.is_over:
+            battle.end_turn()
+        log.append((battle.player.gold, battle.player.hp))
+    return battle, log
+
+
+def test_seeded_slime_battle_drops_gold():
+    battle, log = _play_strike_slime_battle()
+    assert battle.winner is battle.player
+    assert battle.player.gold == 10
+    assert battle.gold_dropped == 10
+
+    second_battle, second_log = _play_strike_slime_battle()
+    assert second_battle.player.gold == 10
+    assert second_log == log
+
+
+def test_seeded_win_pays_for_one_removal():
+    # Starting gold 15 + the Slime's drop of 10 = 25, exactly one removal.
+    # The 15 starting gold is a test setup, not an engine rule.
+    battle, _ = _play_strike_slime_battle(starting_gold=15)
+    offer = offer_card_removal(battle)
+    assert battle.player.gold == 25
+
+    removed = offer.remove(0)
+    assert removed.name == "Strike"
+    assert len(battle.player.deck) == 39
+    assert battle.player.gold == 0
+
+    second_battle, _ = _play_strike_slime_battle(starting_gold=15)
+    second_removed = offer_card_removal(second_battle).remove(0)
+    assert second_removed.name == "Strike"
+    assert len(second_battle.player.deck) == len(battle.player.deck)
+    assert second_battle.player.gold == battle.player.gold
